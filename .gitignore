@@ -1,0 +1,12 @@
+dist/
+node_modules/
+*.log
+*.tgz
+
+.env
+.env.*
+!.env.example
+
+.copilot-claude-proxy/
+.claude/settings.local.json
+copilot-session-*.md
