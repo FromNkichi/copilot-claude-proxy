@@ -55,7 +55,7 @@ type AnthropicContentBlock =
 type AnthropicContent = string | AnthropicContentBlock[];
 
 type AnthropicMessage = {
-  role: "user" | "assistant";
+  role: string;
   content: AnthropicContent;
 };
 
@@ -235,14 +235,14 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
 
     if (request.method === "POST" && url.pathname === "/v1/messages/count_tokens") {
       const body = await readJson(request);
-      const messagesRequest = asMessagesRequest(body);
+      const messagesRequest = normalizeMessagesRequest(asMessagesRequest(body));
       sendJson(response, 200, { input_tokens: estimateInputTokens(messagesRequest) });
       return;
     }
 
     if (request.method === "POST" && url.pathname === "/v1/messages") {
       const body = await readJson(request);
-      await handleMessages(request, response, asMessagesRequest(body));
+      await handleMessages(request, response, normalizeMessagesRequest(asMessagesRequest(body)));
       return;
     }
 
@@ -550,6 +550,9 @@ function buildPrompt(request: AnthropicMessagesRequest): string {
   ];
 
   for (const message of request.messages ?? []) {
+    if (!isConversationRole(message.role)) {
+      continue;
+    }
     lines.push(`<message role="${message.role}">`);
     lines.push(renderContent(message.content) || "(empty)");
     lines.push("</message>");
@@ -564,6 +567,9 @@ function renderContent(content: AnthropicContent | undefined): string {
   }
   if (typeof content === "string") {
     return content;
+  }
+  if (!Array.isArray(content)) {
+    return safeJson(content);
   }
 
   return content.map(renderBlock).filter(Boolean).join("\n");
@@ -892,9 +898,69 @@ function validateMessagesRequest(body: AnthropicMessagesRequest): void {
   if (!Array.isArray(body.messages)) {
     throw new Error("Invalid request: 'messages' must be an array.");
   }
-  if (body.messages.some((message) => message.role !== "user" && message.role !== "assistant")) {
+  if (body.messages.some((message) => !isConversationRole(message.role))) {
     throw new Error("Invalid request: every message must have role 'user' or 'assistant'.");
   }
+}
+
+function normalizeMessagesRequest(body: AnthropicMessagesRequest): AnthropicMessagesRequest {
+  if (!Array.isArray(body.messages)) {
+    throw new Error("Invalid request: 'messages' must be an array.");
+  }
+
+  const messages: AnthropicMessage[] = [];
+  const systemParts: string[] = [];
+
+  for (const message of body.messages) {
+    if (!message || typeof message !== "object" || Array.isArray(message)) {
+      throw new Error("Invalid request: every message must be an object.");
+    }
+
+    const role = typeof message.role === "string" ? message.role : "";
+    if (isConversationRole(role)) {
+      messages.push({ ...message, role });
+      continue;
+    }
+
+    const rendered = renderContent(message.content);
+    if (!rendered) {
+      continue;
+    }
+
+    if (role === "system" || role === "developer") {
+      systemParts.push(`<message role="${escapeAttribute(role)}">`, rendered, "</message>");
+      continue;
+    }
+
+    messages.push({
+      ...message,
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: `<message role="${escapeAttribute(role || "unknown")}">\n${rendered}\n</message>`,
+        },
+      ],
+    });
+  }
+
+  return {
+    ...body,
+    system: appendSystemContent(body.system, systemParts.join("\n")),
+    messages,
+  };
+}
+
+function appendSystemContent(system: AnthropicContent | undefined, extra: string): AnthropicContent | undefined {
+  if (!extra) {
+    return system;
+  }
+  const rendered = renderContent(system);
+  return rendered ? `${rendered}\n\n${extra}` : extra;
+}
+
+function isConversationRole(role: string): role is "user" | "assistant" {
+  return role === "user" || role === "assistant";
 }
 
 function asMessagesRequest(body: unknown): AnthropicMessagesRequest {
