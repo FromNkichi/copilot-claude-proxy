@@ -145,11 +145,35 @@ Claude Code may send model names that do not exactly match Copilot model IDs. Th
 
 1. `default` or an empty model uses the resolved default Copilot model.
 2. `claude-copilot-<model-id>` strips the synthetic prefix and uses `<model-id>` when available.
-3. `COPILOT_MODEL_MAP` maps request model names to Copilot model IDs.
+3. `copilot-claude.config.json` and `COPILOT_MODEL_MAP` map request model names to Copilot model IDs. Environment variables override the config file.
 4. Direct Copilot model IDs are used when available.
 5. `sonnet`, `opus`, and `haiku` aliases use their family-specific environment variables or fall back to the default.
 
-Example:
+You can copy the example config and edit model preferences without putting them in shell startup files:
+
+```powershell
+Copy-Item copilot-claude.config.example.json copilot-claude.config.json
+```
+
+Example config:
+
+```json
+{
+	"defaultModel": "claude-sonnet-4.6",
+	"modelMap": {
+		"sonnet": "claude-sonnet-4.6",
+		"opus": "claude-opus-4.8",
+		"fast": "gpt-5-mini"
+	},
+	"familyModels": {
+		"sonnet": "claude-sonnet-4.6",
+		"opus": "claude-opus-4.8",
+		"haiku": "claude-haiku-4.5"
+	}
+}
+```
+
+Environment variable example:
 
 ```powershell
 $env:COPILOT_DEFAULT_MODEL = "claude-sonnet-4.5"
@@ -172,8 +196,9 @@ For model discovery, Copilot models whose IDs do not start with `claude` or `ant
 | `COPILOT_CLAUDE_TIMEOUT_MS` | `600000` | Per-turn wait timeout. |
 | `COPILOT_CLAUDE_REQUEST_LIMIT_BYTES` | `52428800` | Maximum JSON request body size. |
 | `COPILOT_CLAUDE_LOG_LEVEL` | `error` | Copilot SDK log level. Higher verbosity may expose prompt content in logs. |
+| `COPILOT_CLAUDE_CONFIG` | `./copilot-claude.config.json` when present | Optional model config JSON path. Use `copilot-claude.config.example.json` as a template. |
 | `COPILOT_DEFAULT_MODEL` | first available Sonnet, GPT, or listed model | Default Copilot model ID. |
-| `COPILOT_MODEL_MAP` | `{}` | JSON object mapping incoming model names to Copilot model IDs. |
+| `COPILOT_MODEL_MAP` | `{}` | JSON object mapping incoming model names to Copilot model IDs. Overrides `modelMap` in the config file. |
 | `COPILOT_SONNET_MODEL` | auto | Copilot model ID for Sonnet aliases. |
 | `COPILOT_OPUS_MODEL` | auto | Copilot model ID for Opus aliases. |
 | `COPILOT_HAIKU_MODEL` | auto | Copilot model ID for Haiku aliases. |

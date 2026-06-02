@@ -145,11 +145,35 @@ Claude Code が送る model 名と Copilot model ID が一致しない場合が�
 
 1. `default` または空の model は、解決済みの default Copilot model を使います。
 2. `claude-copilot-<model-id>` は synthetic prefix を外し、`<model-id>` が利用可能ならそれを使います。
-3. `COPILOT_MODEL_MAP` で request model 名を Copilot model ID に変換します。
+3. `copilot-claude.config.json` と `COPILOT_MODEL_MAP` で request model 名を Copilot model ID に変換します。環境変数は config file より優先されます。
 4. 利用可能な Copilot model ID が直接指定されていればそれを使います。
 5. `sonnet`、`opus`、`haiku` alias は family-specific な環境変数を使い、未設定なら default に fallback します。
 
-例:
+example config をコピーすると、shell startup file に書かずに model preference を編集できます。
+
+```powershell
+Copy-Item copilot-claude.config.example.json copilot-claude.config.json
+```
+
+設定例:
+
+```json
+{
+	"defaultModel": "claude-sonnet-4.6",
+	"modelMap": {
+		"sonnet": "claude-sonnet-4.6",
+		"opus": "claude-opus-4.8",
+		"fast": "gpt-5-mini"
+	},
+	"familyModels": {
+		"sonnet": "claude-sonnet-4.6",
+		"opus": "claude-opus-4.8",
+		"haiku": "claude-haiku-4.5"
+	}
+}
+```
+
+環境変数の例:
 
 ```powershell
 $env:COPILOT_DEFAULT_MODEL = "claude-sonnet-4.5"
@@ -172,8 +196,9 @@ model discovery では、`claude` または `anthropic` で始まらない Copil
 | `COPILOT_CLAUDE_TIMEOUT_MS` | `600000` | 1 turn あたりの待機 timeout。 |
 | `COPILOT_CLAUDE_REQUEST_LIMIT_BYTES` | `52428800` | JSON request body の最大サイズ。 |
 | `COPILOT_CLAUDE_LOG_LEVEL` | `error` | Copilot SDK の log level。詳細ログは prompt 内容を含む可能性があります。 |
+| `COPILOT_CLAUDE_CONFIG` | `./copilot-claude.config.json` が存在する場合 | 任意の model config JSON path。`copilot-claude.config.example.json` を template として使えます。 |
 | `COPILOT_DEFAULT_MODEL` | 利用可能な Sonnet、GPT、または先頭 model | default Copilot model ID。 |
-| `COPILOT_MODEL_MAP` | `{}` | incoming model 名を Copilot model ID に変換する JSON object。 |
+| `COPILOT_MODEL_MAP` | `{}` | incoming model 名を Copilot model ID に変換する JSON object。config file の `modelMap` より優先されます。 |
 | `COPILOT_SONNET_MODEL` | auto | Sonnet alias 用 Copilot model ID。 |
 | `COPILOT_OPUS_MODEL` | auto | Opus alias 用 Copilot model ID。 |
 | `COPILOT_HAIKU_MODEL` | auto | Haiku alias 用 Copilot model ID。 |

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -82,6 +83,18 @@ type Usage = {
   outputTokens?: number;
 };
 
+type FamilyModelConfig = {
+  sonnet?: string;
+  opus?: string;
+  haiku?: string;
+};
+
+type ModelConfig = {
+  defaultModel?: string;
+  modelMap: Record<string, string>;
+  familyModels: FamilyModelConfig;
+};
+
 type PendingTool = {
   requestId: string;
   toolCallId: string;
@@ -139,7 +152,12 @@ const stateDirectory = resolve(
   process.env.COPILOT_CLAUDE_STATE_DIR ?? join(homedir(), ".copilot-claude-proxy"),
 );
 const workingDirectory = resolve(process.env.COPILOT_CLAUDE_WORKDIR ?? process.cwd());
-const modelMap = readModelMap(process.env.COPILOT_MODEL_MAP);
+const modelConfigPath = resolve(process.env.COPILOT_CLAUDE_CONFIG ?? join(process.cwd(), "copilot-claude.config.json"));
+const modelConfig = readModelConfig(modelConfigPath, process.env.COPILOT_CLAUDE_CONFIG != null);
+const modelMap = {
+  ...modelConfig.modelMap,
+  ...readModelMap(process.env.COPILOT_MODEL_MAP),
+};
 
 let client: CopilotClient | undefined;
 let availableModels: ModelInfo[] = [];
@@ -842,7 +860,7 @@ function resolveModel(requestModel: string | undefined): string {
 }
 
 function resolveDefaultModel(): string {
-  const configured = process.env.COPILOT_DEFAULT_MODEL;
+  const configured = firstConfiguredModel(process.env.COPILOT_DEFAULT_MODEL, modelConfig.defaultModel);
   if (configured && availableModelIds.has(configured)) {
     return configured;
   }
@@ -865,11 +883,18 @@ function resolveDefaultModel(): string {
 }
 
 function resolveFamilyModel(envName: string, family: string, fallback: string): string {
-  const configured = process.env[envName];
+  const configured = firstConfiguredModel(
+    process.env[envName],
+    modelConfig.familyModels[family as keyof FamilyModelConfig],
+  );
   if (configured && availableModelIds.has(configured)) {
     return configured;
   }
   return availableModels.find((model) => model.id.toLowerCase().includes(family))?.id ?? fallback;
+}
+
+function firstConfiguredModel(...candidates: Array<string | undefined>): string | undefined {
+  return candidates.find((candidate) => candidate != null && candidate.trim().length > 0);
 }
 
 function requestHeadersForTurn(request: IncomingMessage): Record<string, string> {
@@ -1083,6 +1108,83 @@ function readModelMap(value: string | undefined): Record<string, string> {
   return result;
 }
 
+function readModelConfig(path: string, required: boolean): ModelConfig {
+  if (!existsSync(path)) {
+    if (required) {
+      throw new Error(`COPILOT_CLAUDE_CONFIG file does not exist: ${path}`);
+    }
+    return emptyModelConfig();
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`COPILOT_CLAUDE_CONFIG must be valid JSON: ${message}`);
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("COPILOT_CLAUDE_CONFIG must be a JSON object.");
+  }
+
+  const record = parsed as Record<string, unknown>;
+  return {
+    defaultModel: optionalString(record.defaultModel, "defaultModel"),
+    modelMap: readStringMap(record.modelMap, "modelMap"),
+    familyModels: readFamilyModelConfig(record.familyModels),
+  };
+}
+
+function emptyModelConfig(): ModelConfig {
+  return {
+    modelMap: {},
+    familyModels: {},
+  };
+}
+
+function readFamilyModelConfig(value: unknown): FamilyModelConfig {
+  if (value == null) {
+    return {};
+  }
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("COPILOT_CLAUDE_CONFIG familyModels must be a JSON object.");
+  }
+  const record = value as Record<string, unknown>;
+  return {
+    sonnet: optionalString(record.sonnet, "familyModels.sonnet"),
+    opus: optionalString(record.opus, "familyModels.opus"),
+    haiku: optionalString(record.haiku, "familyModels.haiku"),
+  };
+}
+
+function readStringMap(value: unknown, fieldName: string): Record<string, string> {
+  if (value == null) {
+    return {};
+  }
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`COPILOT_CLAUDE_CONFIG ${fieldName} must be a JSON object.`);
+  }
+  const result: Record<string, string> = {};
+  for (const [key, mappedModel] of Object.entries(value)) {
+    if (typeof mappedModel !== "string") {
+      throw new Error(`COPILOT_CLAUDE_CONFIG ${fieldName} values must be strings.`);
+    }
+    result[key] = mappedModel;
+  }
+  return result;
+}
+
+function optionalString(value: unknown, fieldName: string): string | undefined {
+  if (value == null) {
+    return undefined;
+  }
+  if (typeof value !== "string") {
+    throw new Error(`COPILOT_CLAUDE_CONFIG ${fieldName} must be a string.`);
+  }
+  return value;
+}
+
 function isLoopbackHost(value: string): boolean {
   return value === "127.0.0.1" || value === "localhost" || value === "::1";
 }
@@ -1121,6 +1223,7 @@ Environment:
   COPILOT_CLAUDE_PROXY_KEY         Optional local API key. Claude Code sends it as ANTHROPIC_AUTH_TOKEN.
   COPILOT_CLAUDE_STATE_DIR         Copilot SDK state directory. Default: ~/.copilot-claude-proxy
   COPILOT_CLAUDE_WORKDIR           Working directory for SDK sessions. Default: current directory
+  COPILOT_CLAUDE_CONFIG            Optional model config JSON path. Default: ./copilot-claude.config.json when present
   COPILOT_DEFAULT_MODEL            Default Copilot model id
   COPILOT_MODEL_MAP                JSON map from Claude Code model names to Copilot model ids
   COPILOT_SONNET_MODEL             Copilot model id for sonnet aliases

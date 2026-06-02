@@ -2,6 +2,7 @@ dist/
 node_modules/
 *.log
 *.tgz
+copilot-claude.config.json
 
 .env
 .env.*

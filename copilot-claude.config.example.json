@@ -1,0 +1,14 @@
+{
+  "defaultModel": "claude-sonnet-4.6",
+  "modelMap": {
+    "sonnet": "claude-sonnet-4.6",
+    "opus": "claude-opus-4.8",
+    "haiku": "claude-haiku-4.5",
+    "fast": "gpt-5-mini"
+  },
+  "familyModels": {
+    "sonnet": "claude-sonnet-4.6",
+    "opus": "claude-opus-4.8",
+    "haiku": "claude-haiku-4.5"
+  }
+}
